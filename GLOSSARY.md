@@ -22,6 +22,10 @@ _Avoid_: côté (trop vague : couvre aussi avant/arrière)
 **Face latérale** dérivée automatiquement par le système à partir des faces déjà dessinées, avant toute édition manuelle de cette face.
 _Avoid_: projection (réservé au mécanisme de calcul éventuel)
 
+**Profil d'extrémité**:
+Tranche extrême d'un volume sur l'axe regardé — côté avant ou côté arrière — dont l'occupation et les **tuiles-formes** servent de point de départ à la transition générée vers le profil opposé. C'est une couche du volume lui-même, pas un dessin conservé à côté.
+_Avoid_: silhouette (réservé à la projection d'occupation), brouillon
+
 **Forme creuse**:
 Forme dont l'intérieur est vide et visible depuis au moins une **vue orthographique** — cas de test fondateur : une caisse fermée de face, creuse vue de dessus.
 _Avoid_: boîte ouverte (description, pas le concept)
@@ -29,13 +33,23 @@ _Avoid_: boîte ouverte (description, pas le concept)
 ### Profondeur et génération
 
 **Profondeur**:
-Valeur, exprimée en niveaux, qui donne son épaisseur à chaque pixel dans la direction perpendiculaire à sa **vue orthographique**.
+Nombre de tranches entières — de 1 à la dimension du volume sur l'axe concerné — comptées depuis le plan d'une **vue orthographique** dans la direction perpendiculaire à cette vue, qui donne son épaisseur à un pixel posé depuis cette vue. Une colonne occupée de façon non contiguë n'a pas de profondeur unique.
 _Avoid_: hauteur (réservé à l'axe vertical de la vue), épaisseur Z
 
 **Extrusion**:
 Génération du modèle 3D en prolongeant chaque pixel selon sa **profondeur**.
 _Avoid_: voxelisation
 
+**Tuile-forme**:
+Forme interne d'une cellule de 1×1 pixel — cube plein, prisme triangulaire demi-cellule, demi-cellule rectangulaire ou demi-cercle — pivotable par pas de 90° et posée depuis une **vue orthographique**, qui définit le solide de la cellule dans la direction du regard de cette vue.
+_Avoid_: motif multi-cellules, forme par vue
+
 **Modèle hybride**:
 Workflow de départ : dessiner la **face avant** et la **face arrière**, laisser le système générer les **faces latérales**, puis pouvoir modifier ces **faces générées**.
 _Avoid_: voxel libre (workflow où toutes les vues sont éditables dès le départ, sans génération)
+
+### Dimensions et couleurs
+
+**Palette du projet**:
+Ensemble des couleurs RVB opaques propres à un seul projet, sauvegardé avec lui, depuis lequel on choisit la couleur d'une surface.
+_Avoid_: palette globale, palette par défaut (un preset livré avec le logiciel n'est pas encore une **palette du projet**)
