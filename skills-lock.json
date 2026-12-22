@@ -49,6 +49,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "fluid-functionalism": {
+      "commit": "80c6f1f0ffd7fb3b4e428bdd04f804434db2c18f",
+      "computedHash": "2274aa61654ef7818832fbf13fc11841ee5310b1411e28eca6d0259c29630fae",
+      "skillPath": "skills/fluid-functionalism/SKILL.md",
+      "source": "mickadesign/fluid-functionalism",
+      "sourceType": "github"
+    },
     "git-guardrails-claude-code": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "computedHash": "7aa92e9d469c6cd0b24ed8accb2e4be681c44c1524d71604c06b4055b7b56482",
@@ -222,6 +229,13 @@
       "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
       "skillPath": "skills/engineering/triage/SKILL.md",
       "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "uizze-ui": {
+      "commit": "69540481f81e9ffa9873b4e691b0f660ce3c7cde",
+      "computedHash": "f06dec4c69d265bd48487594cb5e663d5f5c0ea7bc96d568d82adcf6f6ed2bef",
+      "skillPath": "skills/uizze-ui/SKILL.md",
+      "source": "uizze/uizze",
       "sourceType": "github"
     },
     "wait-what": {
