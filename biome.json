@@ -15,6 +15,11 @@
     "lineEnding": "lf",
     "lineWidth": 100
   },
+  "html": {
+    "formatter": {
+      "enabled": true
+    }
+  },
   "linter": {
     "enabled": true,
     "rules": {
@@ -31,7 +36,7 @@
   },
   "overrides": [
     {
-      "includes": ["packages/volume-core/**"],
+      "includes": ["packages/volume-core/src/**"],
       "linter": {
         "rules": {
           "style": {
@@ -70,7 +75,7 @@
                     "message": "@voxice/volume-core doit rester headless (aucun import Electron)."
                   },
                   {
-                    "group": ["../src/lib/*", "../src/lib/**"],
+                    "group": ["../src", "../src/*", "../src/**"],
                     "message": "Les tests du cœur volume doivent passer par le point d'entrée public (@voxice/volume-core)."
                   }
                 ]

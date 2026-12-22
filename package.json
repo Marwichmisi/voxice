@@ -5,6 +5,9 @@
   "description": "Outil desktop de création de modèles 3D à partir de dessins pixel-art multi-vues",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "main": ".vite/build/main.cjs",
   "workspaces": [
     "packages/*"
@@ -16,7 +19,7 @@
     "dev": "electron-forge start",
     "start": "electron-forge start",
     "build:core": "npm --workspace=@voxice/volume-core run build",
-    "test": "vitest run",
+    "test": "npm run build:core && vitest run",
     "typecheck": "npm --workspace=@voxice/volume-core run typecheck && tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
     "format": "biome format --write .",
