@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE JETABLE — Voxice, ticket « Prototype : éditeur multi-vues et faces générées »
+  Question : à quoi ressemble et comment se comporte l'éditeur C-C « Plein dessin » ?
+  Direction retenue (image cible prototype/uizze-c-c-plein-dessin.webp) :
+  canevas quasi plein écran, outils translucides à gauche, dock bas (6 miniatures + palette),
+  barre haute minimale (Profondeur, Cible, Vue 3D, Générer).
+  Lancement : double-clic sur ce fichier, ou `python3 -m http.server` dans prototype/.
+  Aucune persistance, aucun backend. Simplifications assumées du prototype :
+  - génération « Générer » = intersection des profils extrêmes (pas le loft SDF de la spec) ;
+  - tuile triangulaire : traversée testée depuis la vue de pose seulement, plein rectangle sinon ;
+  - une couleur de base par cellule + couleur par face peinte depuis chaque vue.
+  PRODUCTION (à porter dans la spec, décision auteur) : ne PAS reprendre les icônes glyphe
+  ni les libellés faits main de ce prototype. L'app réelle compose Fluid Functionalism
+  (@fluid : springs tokenisés, hover glissant unique par liste, ghost-span sans reflow,
+  contrôles du système) et des packs Uizze (direction visuelle image-first), avec les
+  icônes Lucide du système @fluid. Le fait-main n'est accepté que pour ce prototype jetable.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Voxice — Prototype éditeur C-C (jetable)</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:rgba(22,26,32,.92); --panel2:rgba(28,33,41,.88);
+    --line:#2b323d; --txt:#d7dee8; --dim:#8b96a5; --accent:#f97316; --accent2:#fbbf24;
+    --teal:#2dd4bf;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:13px}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent2);outline-offset:1px}
+
+  /* ---------- Barre haute ---------- */
+  #topbar{position:absolute;top:0;left:0;right:0;height:46px;display:flex;align-items:center;gap:14px;
+    padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);z-index:30}
+  #topbar .brand{font-weight:700;font-size:14px}
+  #topbar .brand span{color:var(--dim);font-weight:400}
+  #topbar .proto{color:var(--accent2);border:1px solid #6b5312;background:#2a2113;border-radius:999px;
+    padding:1px 8px;font-size:11px;white-space:nowrap}
+  #topbar .sp{flex:1}
+  .ctl{display:flex;align-items:center;gap:6px}
+  .ctl label{color:var(--dim)}
+  .stepper{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#12161c}
+  .stepper button{width:26px;height:26px;font-size:15px;color:var(--txt)}
+  .stepper button:hover{background:#232a35}
+  .stepper input{width:40px;height:26px;text-align:center;background:none;border:none;color:var(--txt);font:inherit}
+  .stepper input:focus{outline:none;background:#1c232e}
+  select{background:#12161c;color:var(--txt);border:1px solid var(--line);border-radius:6px;height:28px;padding:0 6px;font:inherit}
+  .btn{border:1px solid var(--line);background:#171d26;border-radius:8px;padding:6px 12px;display:inline-flex;gap:6px;align-items:center}
+  .btn:hover{background:#212936}
+  .btn[aria-pressed="true"]{background:#2a3342;border-color:#46536a}
+  #btnGenerate{background:var(--accent);border-color:#c2570b;color:#fff;font-weight:700;padding:7px 16px}
+  #btnGenerate:hover:not(:disabled){background:#fb8a3c}
+  #btnGenerate:disabled{background:#3a3f47;border-color:#3a3f47;color:#8b96a5;cursor:not-allowed}
+  #depthRange{width:100%;accent-color:var(--accent)}
+
+  /* ---------- Zone centrale (2D / 3D alternées, onglets incrustés dans le cadre) ---------- */
+  #stage{position:absolute;inset:46px 0 118px 0;display:flex;align-items:center;justify-content:center}
+  #frame{position:relative;line-height:0}
+  #canvas2d{width:min(880px,92vw);height:auto;border:1px solid #1e242e;border-radius:4px;
+    box-shadow:0 12px 40px rgba(0,0,0,.5);cursor:crosshair;touch-action:none}
+  #canvas3d{width:min(900px,94vw);height:auto;border:1px solid #1e242e;border-radius:4px;
+    box-shadow:0 12px 40px rgba(0,0,0,.5);touch-action:none}
+  #canvas3d{cursor:grab;background:#0d1015}
+  #canvas3d:active{cursor:grabbing}
+  #cursorBadge{position:absolute;pointer-events:none;background:var(--accent);color:#fff;font-weight:700;
+    border-radius:999px;padding:1px 8px;font-size:11px;z-index:25;display:none;transform:translate(14px,-50%)}
+  #viewTabs{display:flex;gap:4px;background:#12161c;border:1px solid var(--line);border-radius:999px;padding:3px}
+  #viewTabs button{padding:4px 14px;border-radius:999px;color:var(--dim);line-height:1.35}
+  #viewTabs button[aria-pressed="true"]{background:var(--accent);color:#fff;font-weight:700}
+  #stageHint{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);color:var(--dim);font-size:11px;z-index:15;
+    background:rgba(11,13,16,.7);padding:2px 10px;border-radius:999px;white-space:nowrap}
+
+  /* ---------- Rail d'outils translucide (gauche) ---------- */
+  #tools{position:absolute;left:10px;top:110px;width:64px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:14px;padding:8px 6px;display:flex;flex-direction:column;gap:2px;z-index:20}
+  #tools button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border-radius:10px;color:var(--dim)}
+  #tools button .ic{font-size:17px;line-height:1;color:var(--txt)}
+  #tools button small{font-size:9.5px}
+  #tools button:hover{background:#232b38;color:var(--txt)}
+  #tools button[aria-pressed="true"]{background:var(--accent);color:#fff}
+  #tools button[aria-pressed="true"] .ic{color:#fff}
+  #currentColor{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;align-items:center;gap:4px}
+  #currentColor .sw{width:34px;height:34px;border-radius:8px;border:2px solid #3a4453}
+  #tamponPanel{position:absolute;left:84px;top:330px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:8px;z-index:20;display:none;flex-direction:column;gap:6px}
+  #tamponPanel button{border:1px solid var(--line);border-radius:6px;padding:4px 10px;background:#171d26;text-align:left}
+  #tamponPanel button[aria-pressed="true"]{background:var(--accent);border-color:#c2570b;color:#fff}
+
+  /* ---------- Dock bas : miniatures + palette ---------- */
+  #dock{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;z-index:20;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;padding:5px 12px;display:flex;align-items:flex-end;gap:14px;max-width:97vw}
+  #minis{display:flex;gap:8px}
+  .mini{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:10px;padding:2px;border:2px solid transparent}
+  .mini canvas{border-radius:4px;background:#171b21;display:block}
+  .mini small{font-size:10.5px;line-height:1.1;color:var(--dim)}
+  .mini:hover{background:#1d242f}
+  .mini.active{border-color:var(--accent);background:#241a10}
+  .mini.active small{color:var(--accent2);font-weight:700}
+  #dockSep{width:1px;align-self:stretch;background:var(--line)}
+  #paletteBox{display:flex;flex-direction:column;gap:4px}
+  #paletteBox .lbl{font-size:10.5px;color:var(--dim)}
+  #palette{display:grid;grid-template-columns:repeat(10,22px);gap:3px}
+  #palette button{width:22px;height:16px;border-radius:4px;border:2px solid rgba(255,255,255,.14);padding:0}
+  #palette button.sel{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+  #customColor{width:22px;height:16px;padding:0;border:2px solid rgba(255,255,255,.14);border-radius:4px;background:none;cursor:pointer}
+  /* Panneau vertical droit : profondeur + cible, même translucidité que le rail d'outils */
+  #rightPanel{position:absolute;right:10px;top:110px;width:138px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:14px;padding:10px;z-index:20;color:var(--dim);display:flex;flex-direction:column;gap:7px}
+  #rightPanel .rpCap{font-size:11px;font-weight:700;color:var(--txt);letter-spacing:.02em}
+  #rightPanel hr{border:none;border-top:1px solid var(--line);margin:3px 0;width:100%}
+  #rightPanel select{width:100%}
+  #rightPanel .rpHint{font-size:10px;line-height:1.35}
+
+  /* ---------- Aide ---------- */
+  #help{position:absolute;inset:0;background:rgba(5,7,9,.65);z-index:50;display:none;align-items:center;justify-content:center}
+  #help .card{background:#141920;border:1px solid var(--line);border-radius:16px;max-width:620px;width:92vw;max-height:88vh;
+    overflow:auto;padding:22px 26px;line-height:1.55}
+  #help h2{margin:0 0 6px;font-size:17px}
+  #help code{background:#232a35;border-radius:4px;padding:0 5px}
+  #help li{margin:3px 0}
+</style>
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand">Voxice <span>— éditeur multi-vues</span></div>
+  <span class="proto">PROTOTYPE JETABLE · C-C</span>
+  <div class="sp"></div>
+  <button class="btn" id="mirrorH" aria-pressed="false" title="Miroir horizontal dans la vue courante">⇋ Miroir H</button>
+  <button class="btn" id="mirrorV" aria-pressed="false" title="Miroir vertical dans la vue courante">⇅ Miroir V</button>
+  <button class="btn" id="btnUndo" title="Annuler le dernier geste (Ctrl+Z)">↩ Annuler</button>
+  <button class="btn" id="btnReset" title="Recharger la caisse creuse d'exemple">Réinitialiser</button>
+  <button class="btn" id="btnHelp" aria-haspopup="true">? Aide</button>
+  <div id="viewTabs" role="group" aria-label="Mode central : dessin 2D ou aperçu 3D">
+    <button id="tab2d" aria-pressed="true">Dessin 2D</button>
+    <button id="tab3d" aria-pressed="false">Vue 3D</button>
+  </div>
+  <button class="btn" id="btnGenerate" title="Survolez pour voir le fantôme du loft, cliquez pour générer les couches intermédiaires">✦ Générer</button>
+</header>
+
+<main id="stage">
+  <div id="frame">
+    <canvas id="canvas2d" width="640" height="640" tabindex="0"
+      aria-label="Vue orthographique éditable. Cliquez une miniature du dock pour changer de vue."></canvas>
+    <canvas id="canvas3d" width="900" height="640" style="display:none"
+      aria-label="Aperçu 3D du volume. Glisser pour pivoter."></canvas>
+  </div>
+  <div id="cursorBadge">1</div>
+  <div id="stageHint">Cliquez une miniature du dock pour changer de vue</div>
+</main>
+
+<nav id="tools" aria-label="Outils de dessin">
+  <button data-tool="crayon" aria-pressed="true"><span class="ic">✎</span><small>Crayon</small></button>
+  <button data-tool="ligne" aria-pressed="false"><span class="ic">╱</span><small>Ligne</small></button>
+  <button data-tool="remplissage" aria-pressed="false"><span class="ic">⛶</span><small>Remplissage</small></button>
+  <button data-tool="rectangle" aria-pressed="false"><span class="ic">▭</span><small>Rectangle</small></button>
+  <button data-tool="ellipse" aria-pressed="false"><span class="ic">◯</span><small>Ellipse</small></button>
+  <button data-tool="tampons" aria-pressed="false"><span class="ic">⬚</span><small>Tampons</small></button>
+  <button data-tool="gomme" aria-pressed="false"><span class="ic">⌫</span><small>Gomme</small></button>
+  <button data-tool="pipette" aria-pressed="false"><span class="ic">💉</span><small>Pipette</small></button>
+  <div id="currentColor"><div class="sw" id="currentSwatch" style="background:#a05a2c"></div><small style="color:var(--dim)">Couleur</small></div>
+</nav>
+
+<div id="tamponPanel" aria-label="Forme du tampon">
+  <button data-shape="plein" aria-pressed="true">■ Plein</button>
+  <button data-shape="triangle" aria-pressed="false">◢ Triangle</button>
+  <button id="btnPivot">⟳ Pivoter (R)</button>
+</div>
+
+<aside id="rightPanel" aria-label="Consigne de profondeur et cible du geste">
+  <div class="rpCap">Profondeur</div>
+  <div class="stepper">
+    <button id="depthMinus" aria-label="Diminuer la profondeur">−</button>
+    <input id="depthNum" type="number" min="1" max="16" value="1" aria-label="Consigne de profondeur, tranches depuis le plan de la vue">
+    <button id="depthPlus" aria-label="Augmenter la profondeur">+</button>
+  </div>
+  <input id="depthRange" type="range" min="1" max="16" value="1" aria-label="Curseur de profondeur">
+  <div class="rpHint">Tranches entières depuis le plan de la vue. Touches 1–9, puis + / −.</div>
+  <hr>
+  <div class="rpCap"><label for="targetSel">Cible</label></div>
+  <select id="targetSel">
+    <option value="cube-couleur" selected>Cube + couleur</option>
+    <option value="couleur">Couleur seule</option>
+    <option value="cube">Cube seul</option>
+  </select>
+</aside>
+
+<footer id="dock">
+  <div id="minis" role="group" aria-label="Les six vues orthographiques, mises à jour en direct"></div>
+  <div id="dockSep"></div>
+  <div id="paletteBox">
+    <span class="lbl">Palette du projet</span>
+    <div id="palette"></div>
+  </div>
+</footer>
+
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="card">
+    <h2 id="helpTitle">Comment essayer ce prototype</h2>
+    <p>La zone centrale montre <strong>une</strong> vue à la fois (ici Dessus, la caisse creuse).
+       Les six miniatures du dock bas sont les autres vues, mises à jour en direct et cliquables.
+       Les onglets <strong>Dessin 2D / Vue 3D</strong> de la barre haute
+       remplacent la zone centrale par l'aperçu 3D. Profondeur et cible vivent dans le panneau vertical à droite,
+       le miroir dans la barre haute.</p>
+    <ul>
+      <li><strong>Dessiner</strong> : Crayon (glisser), Gomme, clic droit = gomme, <code>Alt</code>+clic = pipette.</li>
+      <li><strong>Profondeur</strong> : champ, curseur, touches <code>1</code>–<code>9</code> puis <code>+</code>/<code>−</code> au-delà.
+          Le badge orange suit le curseur ; en 3D, les tranches candidates sont en turquoise.</li>
+      <li><strong>Générer</strong> : survolez le bouton pour voir le fantôme des couches intermédiaires, cliquez pour l'engager.</li>
+      <li><strong>Triangle</strong> : outil Tampons → Triangle, <code>R</code> pour pivoter. Cliquez son côté vide (en haut à gauche de la caisse, vue Dessus) : le clic traverse et vise derrière.</li>
+      <li><strong>Flash</strong> : les cellules créées/retirées/revues clignotent brièvement dans toutes les vues.</li>
+      <li><code>Ctrl+Z</code> annule un geste entier. Aucune sauvegarde : tout est perdu en fermant la page.</li>
+    </ul>
+    <p style="color:var(--dim)">Simplifications volontaires du prototype : loft simplifié en intersection des profils extrêmes,
+       traversée du triangle testée depuis sa vue de pose seulement.</p>
+    <button class="btn" id="helpClose">Fermer</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= Modèle : volume unique W×H×D ================= */
+const W=16,H=16,D=10;
+const FACES={avant:'pz',arriere:'nz',droite:'px',gauche:'nx',dessus:'py',dessous:'ny'};
+const VIEWS=['avant','arriere','gauche','droite','dessus','dessous'];
+const VIEW_LABEL={avant:'Avant',arriere:'Arrière',gauche:'Gauche',droite:'Droite',dessus:'Dessus',dessous:'Dessous'};
+const AXIS_OF_VIEW={avant:'z',arriere:'z',droite:'x',gauche:'x',dessus:'y',dessous:'y'};
+const DIM={avant:[W,H],arriere:[W,H],droite:[D,H],gauche:[D,H],dessus:[W,D],dessous:[W,D]};
+const AXIS_DIM={z:D,x:W,y:H};
+
+let vol, generatedOnce=false;
+function newCell(color){
+  return {shape:'full',tri:0,pose:'avant',base:color,
+    colors:{px:color,nx:color,py:color,ny:color,pz:color,nz:color}};
+}
+function cloneVol(v){return JSON.parse(JSON.stringify(v));}
+function buildCrate(){
+  vol=Array.from({length:W},()=>Array.from({length:H},()=>Array(D).fill(null)));
+  const wood=['#a05a2c','#8f4f24','#b06a34','#7d4520'], x0=2,x1=13,y0=3,y1=12,z0=0,z1=D-1;
+  const put=(x,y,z,col)=>{ if(!vol[x][y][z]) vol[x][y][z]=newCell(col||wood[(x*7+y*13+z*5)%wood.length]); };
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){ put(x,y,z1); put(x,y,z0); }        // murs avant/arrière
+  for(let z=z0;z<=z1;z++)for(let y=y0;y<=y1;y++){ put(x0,y,z); put(x1,y,z); }        // murs gauche/droite
+  for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++) put(x,y0,z,'#4b2e16');               // fond sombre : le creux se lit de dessus
+  // Tuile triangulaire d'essai, cellule supérieure du mur avant : traversable depuis la vue Dessus :
+  const tri=newCell('#c0392b'); tri.shape='tri'; tri.tri=0; tri.pose='dessus'; vol[5][y1][z1]=tri;
+  generatedOnce=true;
+}
+
+/* ---------- Correspondances écran ↔ volume (orientation « tourner la figurine ») ---------- */
+function voxelAt(view,u,r,s){ // u=colonne écran, r=ligne depuis le haut, s=pas depuis le plan de la vue
+  switch(view){
+    case 'avant':   return [u, H-1-r, D-1-s];
+    case 'arriere': return [W-1-u, H-1-r, s];
+    case 'droite':  return [W-1-s, H-1-r, D-1-u];
+    case 'gauche':  return [s, H-1-r, u];
+    case 'dessus':  return [u, H-1-s, r];
+    case 'dessous': return [u, s, D-1-r];
+  }
+}
+function viewPosOf(view,x,y,z){
+  switch(view){
+    case 'avant':   return [x, H-1-y, D-1-z];
+    case 'arriere': return [W-1-x, H-1-y, z];
+    case 'droite':  return [D-1-z, H-1-y, W-1-x];
+    case 'gauche':  return [z, H-1-y, x];
+    case 'dessus':  return [x, z, H-1-y];
+    case 'dessous': return [x, D-1-z, y];
+  }
+}
+function covers(cell,view,fu,fv){ // fu,fv : position du clic dans la cellule (0..1 depuis coin haut-gauche écran)
+  if(!cell||cell.shape!=='tri') return true;
+  if(AXIS_OF_VIEW[view]!==AXIS_OF_VIEW[cell.pose]||view!==cell.pose) return true; // prototype : traversée testée depuis la vue de pose
+  const t=cell.tri%4;
+  if(t===0) return fu+fv<=1;
+  if(t===1) return fu>=fv;
+  if(t===2) return fu+fv>=1;
+  return fu<=fv;
+}
+function targeted(view,u,r,fu=0.5,fv=0.5){ // première cellule couvrante le long du regard
+  const n=AXIS_DIM[AXIS_OF_VIEW[view]];
+  for(let s=0;s<n;s++){ const [x,y,z]=voxelAt(view,u,r,s); const c=vol[x][y][z];
+    if(c&&covers(c,view,fu,fv)) return {x,y,z,cell:c,s}; }
+  return null;
+}
+function firstMet(view,u,r){ // première occupée (même non couvrante) : sert au repère de traversée
+  const n=AXIS_DIM[AXIS_OF_VIEW[view]];
+  for(let s=0;s<n;s++){ const [x,y,z]=voxelAt(view,u,r,s); if(vol[x][y][z]) return {x,y,z,cell:vol[x][y][z],s}; }
+  return null;
+}
+function visibleColor(view,u,r){
+  const t=targeted(view,u,r); if(!t) return null;
+  return t.cell.colors[FACES[view]]||t.cell.base;
+}
+
+/* ================= État d'édition ================= */
+const state={view:'dessus',tool:'crayon',target:'cube-couleur',depth:1,color:'#c0392b',
+  shape:'plein',triOrient:0,mirrorH:false,mirrorV:false,mode3d:false,az:Math.PI/4,
+  ghostOn:false,ghostCells:[],hover:null,flash:new Map(),undoStack:[],gestureChanged:false};
+let palette=['#c0392b','#e67e22','#f1c40f','#27ae60','#16a085','#2980b9','#8e44ad','#ecf0f1','#95a5a6',
+             '#a05a2c','#7d4520','#2c3e50','#e84393','#fd79a8','#00b894','#6c5ce7','#dfe6e9','#636e72'];
+
+/* ================= Rendu 2D des vues ================= */
+const c2d=document.getElementById('canvas2d'), g2=c2d.getContext('2d');
+const miniCanvases={};
+function checker(g,x,y,s,dark){
+  g.fillStyle=dark?'#15181d':'#1d2128'; g.fillRect(x,y,s,s);
+}
+function drawView(g,view,px,originX=0,originY=0,mini=false){
+  const [cols,rows]=DIM[view];
+  const ghostHere=new Set();
+  if(state.ghostOn)for(const c of state.ghostCells){const p=viewPosOf(view,c.x,c.y,c.z);ghostHere.add(p[0]+','+p[1]);}
+  for(let r=0;r<rows;r++)for(let u=0;u<cols;u++){
+    const X=originX+u*px,Y=originY+r*px;
+    checker(g,X,Y,px,(u+r)%2===0);
+    const t=targeted(view,u,r);
+    if(t){
+      const col=t.cell.colors[FACES[view]]||t.cell.base;
+      g.fillStyle=col;
+      if(t.cell.shape==='tri'&&AXIS_OF_VIEW[view]===AXIS_OF_VIEW[t.cell.pose]&&view===t.cell.pose){
+        const o=t.cell.tri%4; g.beginPath();
+        if(o===0){g.moveTo(X,Y);g.lineTo(X+px,Y);g.lineTo(X,Y+px);}
+        else if(o===1){g.moveTo(X,Y+px);g.lineTo(X+px,Y+px);g.lineTo(X+px,Y);}
+        else if(o===2){g.moveTo(X+px,Y);g.lineTo(X+px,Y+px);g.lineTo(X,Y+px);}
+        else{g.moveTo(X,Y);g.lineTo(X+px,Y);g.lineTo(X,Y+px);g.lineTo(X+px,Y+px);}
+        g.closePath();g.fill();
+      } else g.fillRect(X,Y,px,px);
+      if(!mini){g.strokeStyle='rgba(0,0,0,.28)';g.strokeRect(X+.5,Y+.5,px-1,px-1);}
+    }
+    if(state.flash.has(view+':'+u+':'+r)){
+      g.strokeStyle='#fbbf24';g.lineWidth=mini?1:2.5;g.strokeRect(X+1,Y+1,px-2,px-2);g.lineWidth=1;
+    }
+    if(ghostHere.has(u+','+r)){
+      g.fillStyle='rgba(249,115,22,.45)';g.fillRect(X,Y,px,px);
+    }
+  }
+}
+function renderMain(){
+  const [cols,rows]=DIM[state.view], px=Math.floor(Math.min(880/cols,600/rows));
+  c2d.width=cols*px; c2d.height=rows*px;
+  drawView(g2,state.view,px);
+  if(previewCells.length&&previewCells[0].view===state.view){
+    g2.fillStyle='rgba(255,255,255,.55)';
+    for(const p of previewCells) g2.fillRect(p.u*px+1,p.r*px+1,px-2,px-2);
+  }
+  if(state.hover&&state.hover.view===state.view){
+    const {u,r,fu,fv}=state.hover, X=u*px,Y=r*px;
+    g2.strokeStyle='#f97316';g2.lineWidth=2.5;g2.strokeRect(X+1,Y+1,px-2,px-2);g2.lineWidth=1;
+    const fm=firstMet(state.view,u,r), tg=targeted(state.view,u,r,fu,fv);
+    if(fm&&(!tg||tg.cell!==fm.cell)&&fm.cell.shape==='tri'){ // repère : le clic traverse la tuile
+      g2.strokeStyle='#2dd4bf';g2.lineWidth=2;g2.beginPath();
+      g2.moveTo(X+px*0.2,Y+px*0.8);g2.lineTo(X+px*0.8,Y+px*0.2);g2.stroke();g2.lineWidth=1;
+    }
+  }
+  renderMinis();
+}
+function renderMinis(){
+  for(const v of VIEWS){
+    const cv=miniCanvases[v]; if(!cv)continue;
+    const [cols,rows]=DIM[v], px=Math.max(3,Math.floor(64/Math.max(cols,rows)));
+    cv.width=cols*px; cv.height=rows*px;
+    cv.style.width=(cols*px)+'px';
+    cv.style.height=Math.max(8,Math.round(rows*px*2/3))+'px'; // dock raccourci d'un tiers en hauteur, largeurs restaurées
+    drawView(cv.getContext('2d'),v,px,0,0,true);
+  }
+}
+
+/* ================= Rendu 3D isométrique (flat shading maison) ================= */
+const c3d=document.getElementById('canvas3d'), g3=c3d.getContext('2d');
+function shade(hex,f){ const n=parseInt(hex.slice(1),16);
+  let r=(n>>16)&255,g=(n>>8)&255,b=n&255;
+  r=Math.min(255,Math.round(r*f));g=Math.min(255,Math.round(g*f));b=Math.min(255,Math.round(b*f));
+  return `rgb(${r},${g},${b})`; }
+function render3D(){
+  const Wd=c3d.width,Ht=c3d.height; g3.clearRect(0,0,Wd,Ht);
+  g3.fillStyle='#0d1015';g3.fillRect(0,0,Wd,Ht);
+  const az=state.az, el=0.6, ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+  const unit=Math.min(Wd,Ht)/26;
+  const proj=(x,y,z)=>{ // rotation az autour de l'axe vertical Y
+    const X2=x*ca - z*sa, Z2=x*sa + z*ca;
+    return [Wd/2 + (X2)*unit, Ht*0.72 - (y*ce - Z2*se)*unit, Z2*ce + y*se]; };
+  const cells=[];
+  for(let x=0;x<W;x++)for(let y=0;y<H;y++)for(let z=0;z<D;z++) if(vol[x][y][z]) cells.push([x,y,z,vol[x][y][z]]);
+  cells.sort((a,b)=>proj(a[0],a[1],a[2])[2]-proj(b[0],b[1],b[2])[2]);
+  const ghostSet=new Set(state.ghostOn?state.ghostCells.map(c=>c.x+','+c.y+','+c.z):[]);
+  const tranches=new Set(state.hoverTranches?state.hoverTranches.map(c=>c.x+','+c.y+','+c.z):[]);
+  const face=(pts,fill)=>{g3.beginPath();pts.forEach((p,i)=>i?g3.lineTo(p[0],p[1]):g3.moveTo(p[0],p[1]));g3.closePath();g3.fillStyle=fill;g3.fill();g3.strokeStyle='rgba(0,0,0,.35)';g3.stroke();};
+  for(const [x,y,z,c] of cells){
+    const p000=proj(x,y,z),p100=proj(x+1,y,z),p110=proj(x+1,y+1,z),p010=proj(x,y+1,z);
+    const p001=proj(x,y,z+1),p101=proj(x+1,y,z+1),p111=proj(x+1,y+1,z+1),p011=proj(x,y+1,z+1);
+    const base=c.base, key=x+','+y+','+z;
+    const fl=state.flash.has('3d:'+x+':'+y+':'+z);
+    face([p010,p110,p111,p011], fl?'#fbbf24':shade(base,1.18));      // dessus
+    if(sa>=0) face([p100,p101,p111,p110], shade(base,0.82));          // face +X si la caméra la voit
+    else      face([p000,p001,p011,p010], shade(base,0.82));          // face −X sinon
+    if(ca>=0) face([p001,p101,p111,p011], shade(base,0.62));          // face +Z (avant)
+    else      face([p000,p100,p110,p010], shade(base,0.62));          // face −Z (arrière)
+    if(ghostSet.has(key)){g3.strokeStyle='#f97316';g3.lineWidth=2;g3.strokeRect(p010[0]-6,p010[1]-6,12,12);g3.lineWidth=1;}
+    if(tranches.has(key)){g3.strokeStyle='#2dd4bf';g3.lineWidth=2;g3.strokeRect(p010[0]-6,p010[1]-6,12,12);g3.lineWidth=1;}
+  }
+  if(state.ghostOn)for(const c of state.ghostCells){
+    if(vol[c.x][c.y][c.z])continue; const p=proj(c.x,c.y+1,c.z);
+    g3.fillStyle='rgba(249,115,22,.5)';g3.fillRect(p[0]-unit*0.4,p[1]-unit*0.4,unit*0.8,unit*0.8);
+  }
+  g3.fillStyle='#8b96a5';g3.font='12px sans-serif';
+  g3.fillText(state.mode3d?'Glisser : pivoter · les tranches de profondeur visées sont en turquoise, le fantôme Générer en orange':'',14,Ht-12);
+}
+
+/* ================= Flash cross-vues ================= */
+let flashTimer=null;
+function flashCoords(coords){
+  const now=Date.now();
+  for(const c of coords){
+    for(const v of VIEWS){const p=viewPosOf(v,c.x,c.y,c.z);state.flash.set(v+':'+p[0]+':'+p[1],now);}
+    state.flash.set('3d:'+c.x+':'+c.y+':'+c.z,now);
+  }
+  clearTimeout(flashTimer);
+  flashTimer=setTimeout(()=>{state.flash.clear();renderAll();},1300);
+}
+function pruneFlash(){const now=Date.now();for(const [k,t] of state.flash) if(now-t>1300)state.flash.delete(k);}
+
+/* ================= Gestes : création bornée 1..n, cellule visée seule ================= */
+function markChanged(x,y,z,changed){
+  changed.push({x,y,z}); state.gestureChanged=true;
+}
+function applyPixel(view,u,r,fu,fv,erase,changed,visited){
+  const key=u+','+r; if(visited.has(key))return; visited.add(key);
+  const mir=[];
+  if(state.mirrorH)mir.push([DIM[view][0]-1-u,r]);
+  if(state.mirrorV)mir.push([u,DIM[view][1]-1-r]);
+  if(state.mirrorH&&state.mirrorV)mir.push([DIM[view][0]-1-u,DIM[view][1]-1-r]);
+  for(const [mu,mr] of mir){const mk=mu+','+mr; if(!visited.has(mk)){visited.add(mk); applyPixelCore(view,mu,mr,fu,fv,erase,changed);}}
+  applyPixelCore(view,u,r,fu,fv,erase,changed);
+}
+function applyPixelCore(view,u,r,fu,fv,erase,changed){
+  const tg=targeted(view,u,r,fu,fv);
+  if(erase){
+    if(tg){vol[tg.x][tg.y][tg.z]=null;markChanged(tg.x,tg.y,tg.z,changed);}
+    return;
+  }
+  if(tg){ // occupe : peindre / remplacer la cellule visée seule, consigne ignorée
+    if(state.target==='couleur'){
+      const f=FACES[view], col=tg.cell.colors[f]||tg.cell.base;
+      if(col!==state.color){tg.cell.colors[f]=state.color;markChanged(tg.x,tg.y,tg.z,changed);}
+    }else if(state.target==='cube'){
+      tg.cell.shape=state.shape==='triangle'?'tri':'full'; tg.cell.tri=state.triOrient; tg.cell.pose=view;
+      tg.cell.base=state.color; for(const f in tg.cell.colors)tg.cell.colors[f]=state.color;
+      markChanged(tg.x,tg.y,tg.z,changed);
+    }else{ // cube + couleur : repeint la face visible
+      const f=FACES[view];
+      if((tg.cell.colors[f]||tg.cell.base)!==state.color){tg.cell.colors[f]=state.color;markChanged(tg.x,tg.y,tg.z,changed);}
+    }
+    return;
+  }
+  if(state.target==='couleur')return; // ne crée jamais
+  // création : tranches vides 1..n depuis le plan, occupées traversées intactes
+  for(let s=0;s<state.depth;s++){
+    const [x,y,z]=voxelAt(view,u,r,s);
+    if(vol[x][y][z])continue;
+    const c=newCell(state.color);
+    if(state.tool==='tampons'&&state.shape==='triangle'){c.shape='tri';c.tri=state.triOrient;c.pose=view;}
+    vol[x][y][z]=c; markChanged(x,y,z,changed);
+  }
+}
+function snapshotIfNeeded(){ if(!state.gestureChanged){state.undoStack.push(cloneVol(vol));state.gestureChanged=true;} }
+function beginGesture(){state.gestureChanged=false;state.undoStack.push(cloneVol(vol));}
+function endGesture(changed){
+  if(!changed.length){state.undoStack.pop();}
+  else{flashCoords(changed);updateGenerateBtn();}
+  state.gestureChanged=false; renderAll();
+}
+function lineCells(a,b){
+  let [x0,y0]=a,[x1,y1]=b;const pts=[];const dx=Math.abs(x1-x0),dy=Math.abs(y1-y0);
+  const sx=x0<x1?1:-1,sy=y0<y1?1:-1;let e=dx-dy;
+  while(true){pts.push([x0,y0]);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>-dy){e-=dy;x0+=sx;}if(e2<dx){e+=dx;y0+=sy;}}
+  return pts;
+}
+function rectCells(a,b,outline){const pts=[];const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);
+  for(let r=y0;r<=y1;r++)for(let u=x0;u<=x1;u++) if(!outline||u===x0||u===x1||r===y0||r===y1)pts.push([u,r]);return pts;}
+function ellipseCells(a,b,outline){const cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,rx=Math.max(.5,Math.abs(b[0]-a[0])/2),ry=Math.max(.5,Math.abs(b[1]-a[1])/2);const pts=[];
+  const x0=Math.floor(cx-rx),x1=Math.ceil(cx+rx),y0=Math.floor(cy-ry),y1=Math.ceil(cy-ry);
+  for(let r=y0;r<=y1;r++)for(let u=x0;u<=x1;u++){const v=((u-cx)/rx)**2+((r-cy)/ry)**2;
+    if(outline?(v<=1&&(((u-1-cx)/rx)**2+((r-cy)/ry)**2>1||((u+1-cx)/rx)**2+((r-cy)/ry)**2>1||((u-cx)/rx)**2+((r-1-cy)/ry)**2>1||((u-cx)/rx)**2+((r+1-cy)/ry)**2>1)):v<=1)pts.push([u,r]);}
+  return pts;}
+
+let previewCells=[], dragStart=null, lastCell=null, drawing=false;
+function eventCell(ev){
+  const rect=c2d.getBoundingClientRect(),[cols,rows]=DIM[state.view];
+  const u=Math.floor((ev.clientX-rect.left)/rect.width*cols), r=Math.floor((ev.clientY-rect.top)/rect.height*rows);
+  if(u<0||r<0||u>=cols||r>=rows)return null;
+  const fu=((ev.clientX-rect.left)/rect.width*cols)%1, fv=((ev.clientY-rect.top)/rect.height*rows)%1;
+  return {u,r,fu,fv};
+}
+function hoverTranches(view,u,r){
+  const out=[];for(let s=0;s<state.depth;s++){const [x,y,z]=voxelAt(view,u,r,s);out.push({x,y,z,occ:!!vol[x][y][z]});}return out;
+}
+c2d.addEventListener('contextmenu',e=>e.preventDefault());
+c2d.addEventListener('pointermove',ev=>{
+  const c=eventCell(ev); const badge=document.getElementById('cursorBadge');
+  if(!c){state.hover=null;badge.style.display='none';renderAll();return;}
+  state.hover={view:state.view,...c};
+  state.hoverTranches = targeted(state.view,c.u,c.r,c.fu,c.fv)?null:hoverTranches(state.view,c.u,c.r);
+  badge.textContent=state.depth; badge.style.display='block';
+  badge.style.left=ev.clientX+'px'; badge.style.top=ev.clientY+'px'; badge.style.position='fixed';
+  if(drawing&&dragStart){
+    const erase=ev.buttons===2||state.tool==='gomme';
+    if(state.tool==='crayon'||state.tool==='gomme'||state.tool==='tampons'){
+      const pts=lineCells(lastCell,[c.u,c.r]); const changed=[];
+      for(const [u,r] of pts)applyPixel(state.view,u,r,c.fu,c.fv,erase,changed,new Set());
+      if(changed.length){snapshotIfNeeded();state.gestureChanged=true;flashCoords(changed);}
+      lastCell=[c.u,c.r]; renderAll();
+    }else if(state.tool==='ligne'){previewCells=lineCells(dragStart,[c.u,c.r]).map(([u,r])=>({view:state.view,u,r}));renderAll();}
+    else if(state.tool==='rectangle'){previewCells=rectCells(dragStart,[c.u,c.r],ev.shiftKey).map(([u,r])=>({view:state.view,u,r}));renderAll();}
+    else if(state.tool==='ellipse'){previewCells=ellipseCells(dragStart,[c.u,c.r],ev.shiftKey).map(([u,r])=>({view:state.view,u,r}));renderAll();}
+  } else renderAll();
+});
+c2d.addEventListener('pointerdown',ev=>{
+  c2d.focus(); const c=eventCell(ev); if(!c)return;
+  if(ev.altKey||state.tool==='pipette'){ // pipette : couleur de la surface visible
+    const col=visibleColor(state.view,c.u,c.r);
+    if(col){setColor(col); if(state.tool==='pipette')setTool(prevTool||'crayon');}
+    return;
+  }
+  beginGesture(); drawing=true; dragStart=[c.u,c.r]; lastCell=[c.u,c.r];
+  const erase=ev.button===2||state.tool==='gomme';
+  const changed=[];
+  if(state.tool==='remplissage'){
+    const sig=visibleColor(state.view,c.u,c.r)||'vide';
+    const [cols,rows]=DIM[state.view], seen=new Set([c.u+','+c.r]), zone=[[c.u,c.r]];
+    for(let i=0;i<zone.length;i++){const [u,r]=zone[i];
+      for(const [du,dr] of [[1,0],[-1,0],[0,1],[0,-1]]){const nu=u+du,nr=r+dr;
+        if(nu<0||nr<0||nu>=cols||nr>=rows||seen.has(nu+','+nr))continue;
+        if((visibleColor(state.view,nu,nr)||'vide')===sig){seen.add(nu+','+nr);zone.push([nu,nr]);}}}
+    const visited=new Set();
+    for(const [u,r] of zone)applyPixel(state.view,u,r,0.5,0.5,erase,changed,visited);
+  }else if(['crayon','gomme','tampons'].includes(state.tool)){
+    applyPixel(state.view,c.u,c.r,c.fu,c.fv,erase,changed,new Set());
+  }
+  if(changed.length){flashCoords(changed);} 
+  renderAll();
+  const up=()=>{
+    window.removeEventListener('pointerup',up);
+    if(drawing&&(state.tool==='ligne'||state.tool==='rectangle'||state.tool==='ellipse')&&previewCells.length){
+      const ch=[];const visited=new Set();
+      for(const p of previewCells)applyPixel(state.view,p.u,p.r,0.5,0.5,ev.shiftKey&&false, ch,visited);
+      if(ch.length)flashCoords(ch);
+      previewCells=[];
+    }
+    const anyChanged = state.gestureChanged||changed.length>0||previewCells.length>0;
+    // pile : un geste sans effet ne crée aucun pas
+    if(state.undoStack.length&&!anyChanged)state.undoStack.pop();
+    drawing=false;dragStart=null;renderAll();
+  };
+  window.addEventListener('pointerup',up);
+});
+c2d.addEventListener('pointerleave',()=>{document.getElementById('cursorBadge').style.display='none';state.hover=null;state.hoverTranches=null;renderAll();});
+
+/* ================= Générer : fantôme au survol, engagement au clic ================= */
+function computeGhost(){
+  const prof=(z)=>{const m=new Map();for(let x=0;x<W;x++)for(let y=0;y<H;y++)if(vol[x][y][z])m.set(x+','+y,vol[x][y][z]);return m;};
+  const F=prof(D-1),B=prof(0),out=[];
+  if(!F.size&&!B.size)return out;
+  for(let z=1;z<D-1;z++)for(let x=0;x<W;x++)for(let y=0;y<H;y++){
+    const k=x+','+y; let take=false,color=null;
+    if(!F.size||!B.size){const src=F.size?F:B; if(src.has(k)){take=true;color=src.get(k).base;}}
+    else if(F.has(k)&&B.has(k)){take=true;color=(z<D/2?F:B).get(k).base;}
+    if(take)out.push({x,y,z,color});
+  }
+  return out;
+}
+const btnGen=document.getElementById('btnGenerate');
+function updateGenerateBtn(){
+  const F=(()=>{let n=0;for(let x=0;x<W;x++)for(let y=0;y<H;y++){if(vol[x][y][D-1])n++;if(vol[x][y][0])n++;}return n;})();
+  btnGen.disabled = D<=2||F===0;
+  btnGen.title = btnGen.disabled?'Générer est désactivé : les deux profils sont vides.':'Survolez pour voir le fantôme, cliquez pour générer';
+}
+btnGen.addEventListener('pointerenter',()=>{state.ghostCells=computeGhost();state.ghostOn=true;renderAll();});
+btnGen.addEventListener('pointerleave',()=>{state.ghostOn=false;renderAll();});
+btnGen.addEventListener('focus',()=>{state.ghostCells=computeGhost();state.ghostOn=true;renderAll();});
+btnGen.addEventListener('blur',()=>{state.ghostOn=false;renderAll();});
+btnGen.addEventListener('click',()=>{
+  state.ghostCells=computeGhost();
+  if(generatedOnce&&!confirm('Régénérer les couches intermédiaires ?\n\nLes éditions latérales et les cavités touchant ces couches seront écrasées (le fond et les dalles avant/arrière sont conservés). Un seul Ctrl+Z annule.'))return;
+  state.undoStack.push(cloneVol(vol));
+  for(let z=1;z<D-1;z++)for(let x=0;x<W;x++)for(let y=0;y<H;y++)vol[x][y][z]=null;
+  const changed=[];
+  for(const g of state.ghostCells){const c=newCell(g.color||state.color);vol[g.x][g.y][g.z]=c;changed.push(g);}
+  generatedOnce=true; state.ghostOn=false;
+  flashCoords(changed); updateGenerateBtn(); renderAll();
+});
+
+/* ================= 3D : pivoter, bascule centrale ================= */
+let rotDrag=null;
+c3d.addEventListener('pointerdown',e=>{rotDrag={x:e.clientX,az:state.az};c3d.setPointerCapture(e.pointerId);});
+c3d.addEventListener('pointermove',e=>{if(!rotDrag)return;state.az=rotDrag.az+(e.clientX-rotDrag.x)*0.01;render3D();});
+c3d.addEventListener('pointerup',()=>rotDrag=null);
+function setMode3d(on){
+  state.mode3d=on;
+  c2d.style.display=on?'none':'block'; c3d.style.display=on?'block':'none';
+  document.getElementById('tab2d').setAttribute('aria-pressed',String(!on));
+  document.getElementById('tab3d').setAttribute('aria-pressed',String(on));
+  document.getElementById('stageHint').textContent=on?'Glisser la souris sur la zone centrale pivote la 3D':'Cliquez une miniature du dock pour changer de vue';
+  renderAll();
+}
+document.getElementById('tab3d').onclick=()=>setMode3d(true);
+document.getElementById('tab2d').onclick=()=>setMode3d(false);
+
+/* ================= UI : outils, palette, profondeur, miniatures ================= */
+let prevTool='crayon';
+function setTool(t){
+  if(state.tool==='pipette'&&t!=='pipette')prevTool=state.tool;
+  state.tool=t;
+  document.querySelectorAll('#tools button[data-tool]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===t)));
+  document.getElementById('tamponPanel').style.display=t==='tampons'?'flex':'none';
+  c2d.style.cursor=t==='pipette'?'copy':'crosshair';
+  updateStatus(); renderAll();
+}
+document.querySelectorAll('#tools button[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+document.querySelectorAll('#tamponPanel button[data-shape]').forEach(b=>b.onclick=()=>{
+  state.shape=b.dataset.shape;
+  document.querySelectorAll('#tamponPanel button[data-shape]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+});
+document.getElementById('btnPivot').onclick=()=>{state.triOrient=(state.triOrient+1)%4;};
+function setColor(hex){
+  state.color=hex; document.getElementById('currentSwatch').style.background=hex;
+  document.querySelectorAll('#palette button').forEach(b=>b.classList.toggle('sel',b.dataset.color===hex));
+  updateStatus();
+}
+function renderPalette(){
+  const box=document.getElementById('palette'); box.innerHTML='';
+  palette.forEach(col=>{
+    const b=document.createElement('button'); b.style.background=col; b.dataset.color=col;
+    b.title=col; b.setAttribute('aria-label','Couleur '+col);
+    b.onclick=()=>setColor(col); box.appendChild(b);
+  });
+  const inp=document.createElement('input'); inp.type='color'; inp.id='customColor'; inp.value=state.color;
+  inp.title='Ajouter une couleur RVB opaque à la palette du projet';
+  inp.onchange=()=>{ if(!palette.includes(inp.value)){palette.push(inp.value);} setColor(inp.value); renderPalette(); };
+  box.appendChild(inp);
+  setColor(state.color);
+}
+const minisBox=document.getElementById('minis');
+for(const v of VIEWS){
+  const btn=document.createElement('button'); btn.className='mini'; btn.dataset.view=v;
+  btn.setAttribute('aria-label','Passer à la vue '+VIEW_LABEL[v]);
+  const cv=document.createElement('canvas'); miniCanvases[v]=cv;
+  const lb=document.createElement('small'); lb.textContent=VIEW_LABEL[v];
+  btn.append(cv,lb); btn.onclick=()=>{state.view=v;setDepth(state.depth);updateStatus();renderAll();};
+  minisBox.appendChild(btn);
+}
+function updateStatus(){
+  document.querySelectorAll('.mini').forEach(m=>m.classList.toggle('active',m.dataset.view===state.view));
+}
+const depthNum=document.getElementById('depthNum'), depthRange=document.getElementById('depthRange');
+function setDepth(n,axisDim){
+  const max=axisDim||AXIS_DIM[AXIS_OF_VIEW[state.view]];
+  n=Math.max(1,Math.min(max,Math.round(n)||1));
+  state.depth=n; depthNum.value=n; depthRange.value=n; depthRange.max=max; depthNum.max=max;
+  updateStatus();
+}
+depthNum.onchange=()=>setDepth(+depthNum.value);
+depthRange.oninput=()=>setDepth(+depthRange.value);
+document.getElementById('depthMinus').onclick=()=>setDepth(state.depth-1);
+document.getElementById('depthPlus').onclick=()=>setDepth(state.depth+1);
+document.getElementById('targetSel').onchange=e=>{state.target=e.target.value;updateStatus();};
+document.getElementById('mirrorH').onclick=e=>{state.mirrorH=!state.mirrorH;e.currentTarget.setAttribute('aria-pressed',String(state.mirrorH));};
+document.getElementById('mirrorV').onclick=e=>{state.mirrorV=!state.mirrorV;e.currentTarget.setAttribute('aria-pressed',String(state.mirrorV));};
+document.getElementById('btnUndo').onclick=doUndo;
+document.getElementById('btnReset').onclick=()=>{buildCrate();state.undoStack=[];state.flash.clear();updateGenerateBtn();setDepth(1);renderAll();updateStatus();};
+function doUndo(){ const prev=state.undoStack.pop(); if(prev){vol=prev;updateGenerateBtn();renderAll();} }
+const helpEl=document.getElementById('help');
+document.getElementById('btnHelp').onclick=()=>helpEl.style.display='flex';
+document.getElementById('helpClose').onclick=()=>helpEl.style.display='none';
+helpEl.addEventListener('click',e=>{if(e.target===helpEl)helpEl.style.display='none';});
+
+/* ================= Clavier ================= */
+let depthBuffer='',depthBufferTimer=null;
+document.addEventListener('keydown',e=>{
+  const tag=(document.activeElement&&document.activeElement.tagName)||'';
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();doUndo();return;}
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA')return;
+  if(e.key>='1'&&e.key<='9'){
+    depthBuffer+=e.key; clearTimeout(depthBufferTimer);
+    setDepth(parseInt(depthBuffer,10));
+    depthBufferTimer=setTimeout(()=>depthBuffer='',800); return;
+  }
+  if(e.key==='+'||e.key==='=')setDepth(state.depth+1);
+  if(e.key==='-'||e.key==='_')setDepth(state.depth-1);
+  if(e.key.toLowerCase()==='r')state.triOrient=(state.triOrient+1)%4;
+  if(e.key==='Escape')helpEl.style.display='none';
+});
+
+/* ================= Démarrage ================= */
+function renderAll(){ pruneFlash(); renderMain(); if(state.mode3d)render3D(); }
+buildCrate(); renderPalette(); updateGenerateBtn(); setDepth(1); updateStatus(); renderAll();
+</script>
+</body>
+</html>
