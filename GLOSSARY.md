@@ -30,6 +30,14 @@ _Avoid_: silhouette (réservé à la projection d'occupation), brouillon
 Forme dont l'intérieur est vide et visible depuis au moins une **vue orthographique** — cas de test fondateur : une caisse fermée de face, creuse vue de dessus.
 _Avoid_: boîte ouverte (description, pas le concept)
 
+**Cellule visée**:
+Première cellule occupée dont le solide couvre le point cliqué dans une **vue orthographique**, le long du regard depuis le plan de cette vue — la seule qu'un geste peut peindre, remplacer ou retirer pour ce pixel.
+_Avoid_: pixel occupé (trop vague : ne dit ni le point ni la première), cellule cliquée
+
+**Révélation**:
+Apparition dans une **vue orthographique** d'une cellule jusque-là cachée derrière la **cellule visée** retirée, inchangée de forme et de couleurs.
+_Avoid_: trou (absence, pas apparition), conflit
+
 ### Profondeur et génération
 
 **Profondeur**:
@@ -53,3 +61,13 @@ _Avoid_: voxel libre (workflow où toutes les vues sont éditables dès le dépa
 **Palette du projet**:
 Ensemble des couleurs RVB opaques propres à un seul projet, sauvegardé avec lui, depuis lequel on choisit la couleur d'une surface.
 _Avoid_: palette globale, palette par défaut (un preset livré avec le logiciel n'est pas encore une **palette du projet**)
+
+### Exports
+
+**Face exposée**:
+Surface d'une **tuile-forme** qui n'est pas plaquée contre un solide voisin, donc tournée vers l'extérieur et livrée au modèle exporté.
+_Avoid_: face visible (la visibilité dépend de la vue regardée)
+
+**Texture « unwrapped »**:
+Texture d'export où chaque **face exposée** reçoit une région propre, sans recouvrement avec les autres, portant sa couleur et la forme de sa **tuile-forme**.
+_Avoid_: texture par vue, atlas de palette
