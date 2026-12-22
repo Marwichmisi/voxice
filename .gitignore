@@ -1,0 +1,7 @@
+node_modules/
+.vite/
+out/
+packages/*/dist/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

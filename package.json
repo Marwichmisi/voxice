@@ -1,0 +1,37 @@
+{
+  "name": "voxice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Outil desktop de création de modèles 3D à partir de dessins pixel-art multi-vues",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": ".vite/build/main.cjs",
+  "workspaces": [
+    "packages/*"
+  ],
+  "dependencies": {
+    "@voxice/volume-core": "0.1.0"
+  },
+  "scripts": {
+    "dev": "electron-forge start",
+    "start": "electron-forge start",
+    "build:core": "npm --workspace=@voxice/volume-core run build",
+    "test": "vitest run",
+    "typecheck": "npm --workspace=@voxice/volume-core run typecheck && tsc -p tsconfig.json --noEmit",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check . && npm run typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@electron-forge/cli": "^8.1.2",
+    "@electron-forge/plugin-vite": "^8.1.2",
+    "@electron-forge/shared-types": "^8.1.2",
+    "@types/node": "^24.0.0",
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

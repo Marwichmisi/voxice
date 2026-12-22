@@ -1,0 +1,19 @@
+{
+  "name": "@voxice/volume-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cœur volume headless de Voxice (sans DOM ni Electron)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "voxice-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+  }
+}

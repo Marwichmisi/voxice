@@ -1,0 +1,84 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!.agents", "!skills-lock.json", "!package-lock.json", "!**/*.md"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/volume-core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "electron": "@voxice/volume-core doit rester headless (aucun import Electron)."
+                },
+                "patterns": [
+                  {
+                    "group": ["electron/*"],
+                    "message": "@voxice/volume-core doit rester headless (aucun import Electron)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/volume-core/tests/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "electron": "@voxice/volume-core doit rester headless (aucun import Electron)."
+                },
+                "patterns": [
+                  {
+                    "group": ["electron/*"],
+                    "message": "@voxice/volume-core doit rester headless (aucun import Electron)."
+                  },
+                  {
+                    "group": ["../src/lib/*", "../src/lib/**"],
+                    "message": "Les tests du cœur volume doivent passer par le point d'entrée public (@voxice/volume-core)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
